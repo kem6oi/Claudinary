@@ -2,16 +2,19 @@ const express = require('express');
 const router = express.Router();
 const path = require('path');
 const File = require('../models/File');
+const ApiKey = require('../models/ApiKey');
 const upload = require('../utils/upload');
 const StorageManager = require('../utils/storage');
+const ImageTransform = require('../utils/imageTransform');
 const { authenticate } = require('../middleware/auth');
+const { checkQuota } = require('../middleware/quota');
 const config = require('../config/config');
 
 /**
  * Upload a file
  * POST /api/files/upload
  */
-router.post('/upload', authenticate, upload.single('file'), async (req, res, next) => {
+router.post('/upload', authenticate, upload.single('file'), checkQuota, async (req, res, next) => {
   try {
     if (!req.file) {
       return res.status(400).json({
@@ -30,6 +33,9 @@ router.post('/upload', authenticate, upload.single('file'), async (req, res, nex
       filePath: req.file.path
     });
 
+    // Increment usage quota
+    await ApiKey.incrementUsage(req.apiKey.id, req.file.size);
+
     const fileUrl = `${config.api.baseUrl}/api/files/${fileRecord.file_id}`;
 
     res.status(201).json({
@@ -41,7 +47,8 @@ router.post('/upload', authenticate, upload.single('file'), async (req, res, nex
         mimeType: fileRecord.mime_type,
         size: fileRecord.file_size,
         sizeFormatted: StorageManager.formatFileSize(fileRecord.file_size),
-        uploadedAt: fileRecord.uploaded_at
+        uploadedAt: fileRecord.uploaded_at,
+        isImage: ImageTransform.isImage(fileRecord.mime_type)
       }
     });
   } catch (error) {
@@ -53,7 +60,7 @@ router.post('/upload', authenticate, upload.single('file'), async (req, res, nex
  * Upload multiple files
  * POST /api/files/upload-multiple
  */
-router.post('/upload-multiple', authenticate, upload.array('files', 10), async (req, res, next) => {
+router.post('/upload-multiple', authenticate, upload.array('files', 10), checkQuota, async (req, res, next) => {
   try {
     if (!req.files || req.files.length === 0) {
       return res.status(400).json({
@@ -63,6 +70,7 @@ router.post('/upload-multiple', authenticate, upload.array('files', 10), async (
     }
 
     const uploadedFiles = [];
+    let totalSize = 0;
 
     for (const file of req.files) {
       const fileRecord = await File.create({
@@ -74,15 +82,21 @@ router.post('/upload-multiple', authenticate, upload.array('files', 10), async (
         filePath: file.path
       });
 
+      totalSize += file.size;
+
       uploadedFiles.push({
         fileId: fileRecord.file_id,
         url: `${config.api.baseUrl}/api/files/${fileRecord.file_id}`,
         originalName: fileRecord.original_name,
         mimeType: fileRecord.mime_type,
         size: fileRecord.file_size,
-        sizeFormatted: StorageManager.formatFileSize(fileRecord.file_size)
+        sizeFormatted: StorageManager.formatFileSize(fileRecord.file_size),
+        isImage: ImageTransform.isImage(fileRecord.mime_type)
       });
     }
+
+    // Increment usage quota for all files
+    await ApiKey.incrementUsage(req.apiKey.id, totalSize);
 
     res.status(201).json({
       success: true,
@@ -222,10 +236,123 @@ router.delete('/:fileId', authenticate, async (req, res, next) => {
     // Delete from database
     await File.delete(fileId, req.apiKey.id);
 
+    // Decrement usage quota
+    await ApiKey.decrementUsage(req.apiKey.id, file.file_size);
+
     res.json({
       success: true,
       message: 'File deleted successfully'
     });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * Transform an image
+ * POST /api/files/:fileId/transform
+ * Query params: width, height, fit, format, quality, grayscale, blur, rotate, flip, flop
+ */
+router.post('/:fileId/transform', authenticate, async (req, res, next) => {
+  try {
+    const { fileId } = req.params;
+
+    const file = await File.findByIdAndApiKey(fileId, req.apiKey.id);
+
+    if (!file) {
+      return res.status(404).json({
+        success: false,
+        error: 'File not found'
+      });
+    }
+
+    // Check if file is an image
+    if (!ImageTransform.isImage(file.mime_type)) {
+      return res.status(400).json({
+        success: false,
+        error: 'File is not an image'
+      });
+    }
+
+    // Transform the image
+    const transformOptions = {
+      width: req.query.width || req.body.width,
+      height: req.query.height || req.body.height,
+      fit: req.query.fit || req.body.fit,
+      format: req.query.format || req.body.format,
+      quality: req.query.quality || req.body.quality,
+      grayscale: req.query.grayscale === 'true' || req.body.grayscale === true,
+      blur: req.query.blur || req.body.blur,
+      rotate: req.query.rotate || req.body.rotate,
+      flip: req.query.flip === 'true' || req.body.flip === true,
+      flop: req.query.flop === 'true' || req.body.flop === true
+    };
+
+    const result = await ImageTransform.transform(file.file_path, transformOptions);
+
+    res.json({
+      success: true,
+      data: {
+        originalFileId: fileId,
+        transformedUrl: `${config.api.baseUrl}/api/files/transformed/${result.filename}`,
+        size: result.size,
+        sizeFormatted: StorageManager.formatFileSize(result.size),
+        format: result.format,
+        transformations: result.transformations
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * Get transformed image
+ * GET /api/files/transformed/:filename
+ */
+router.get('/transformed/:filename', async (req, res, next) => {
+  try {
+    const { filename } = req.params;
+    const filePath = path.join(ImageTransform.getTransformDir(), filename);
+
+    res.sendFile(path.resolve(filePath));
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * Generate thumbnail
+ * GET /api/files/:fileId/thumbnail
+ * Query param: size (default 200)
+ */
+router.get('/:fileId/thumbnail', async (req, res, next) => {
+  try {
+    const { fileId } = req.params;
+    const size = parseInt(req.query.size) || 200;
+
+    const file = await File.findById(fileId);
+
+    if (!file) {
+      return res.status(404).json({
+        success: false,
+        error: 'File not found'
+      });
+    }
+
+    // Check if file is an image
+    if (!ImageTransform.isImage(file.mime_type)) {
+      return res.status(400).json({
+        success: false,
+        error: 'File is not an image'
+      });
+    }
+
+    // Generate thumbnail
+    const result = await ImageTransform.generateThumbnail(file.file_path, size);
+
+    // Send the thumbnail file
+    res.sendFile(path.resolve(result.path));
   } catch (error) {
     next(error);
   }

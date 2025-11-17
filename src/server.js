@@ -1,4 +1,5 @@
 const express = require('express');
+const path = require('path');
 const cors = require('cors');
 const helmet = require('helmet');
 const compression = require('compression');
@@ -9,6 +10,7 @@ const { errorHandler, notFound } = require('./middleware/errorHandler');
 // Import routes
 const filesRoutes = require('./routes/files');
 const apiKeysRoutes = require('./routes/apiKeys');
+const adminRoutes = require('./routes/admin');
 
 // Initialize express app
 const app = express();
@@ -27,6 +29,9 @@ app.use(compression());
 // Body parsing
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+
+// Serve static files for admin dashboard
+app.use(express.static(path.join(__dirname, '../public')));
 
 // Logging
 if (config.nodeEnv === 'development') {
@@ -49,23 +54,40 @@ app.get('/', (req, res) => {
   res.json({
     success: true,
     name: 'Claudinary - Local Cloud Storage',
-    version: '1.0.0',
-    description: 'API key-based cloud storage system',
+    version: '2.0.0',
+    description: 'API key-based cloud storage with image transformation, quotas, and admin dashboard',
+    features: [
+      'API Key Authentication',
+      'File Upload & Management',
+      'Image Transformation & Optimization',
+      'Usage Quotas',
+      'Admin Dashboard'
+    ],
+    adminDashboard: '/admin/index.html',
     endpoints: {
       apiKeys: {
-        create: 'POST /api/keys/create',
+        create: 'POST /api/keys/create (with quotas)',
         validate: 'GET /api/keys/validate',
-        stats: 'GET /api/keys/stats',
+        stats: 'GET /api/keys/stats (with quota info)',
         list: 'GET /api/keys/list',
-        revoke: 'POST /api/keys/revoke'
+        revoke: 'POST /api/keys/revoke',
+        updateQuotas: 'PATCH /api/keys/quotas'
       },
       files: {
-        upload: 'POST /api/files/upload',
-        uploadMultiple: 'POST /api/files/upload-multiple',
+        upload: 'POST /api/files/upload (quota checked)',
+        uploadMultiple: 'POST /api/files/upload-multiple (quota checked)',
         list: 'GET /api/files',
         getFile: 'GET /api/files/:fileId',
         getFileInfo: 'GET /api/files/:fileId/info',
-        delete: 'DELETE /api/files/:fileId'
+        delete: 'DELETE /api/files/:fileId',
+        transform: 'POST /api/files/:fileId/transform',
+        thumbnail: 'GET /api/files/:fileId/thumbnail'
+      },
+      admin: {
+        login: 'POST /api/admin/login',
+        stats: 'GET /api/admin/stats',
+        apiKeys: 'GET /api/admin/api-keys',
+        recentFiles: 'GET /api/admin/recent-files'
       }
     }
   });
@@ -74,6 +96,7 @@ app.get('/', (req, res) => {
 // Mount routes
 app.use('/api/keys', apiKeysRoutes);
 app.use('/api/files', filesRoutes);
+app.use('/api/admin', adminRoutes);
 
 // 404 handler
 app.use(notFound);

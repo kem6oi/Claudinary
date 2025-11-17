@@ -10,16 +10,19 @@ class ApiKey {
   }
 
   /**
-   * Create a new API key
+   * Create a new API key with optional custom quotas
    */
-  static async create(projectName) {
+  static async create(projectName, quotas = {}) {
     const apiKey = this.generateKey();
+    const maxStorage = quotas.maxStorage || 1073741824; // 1GB default
+    const maxFiles = quotas.maxFiles || 1000; // 1000 files default
+
     const query = `
-      INSERT INTO api_keys (api_key, project_name)
-      VALUES ($1, $2)
+      INSERT INTO api_keys (api_key, project_name, max_storage, max_files)
+      VALUES ($1, $2, $3, $4)
       RETURNING *
     `;
-    const result = await db.query(query, [apiKey, projectName]);
+    const result = await db.query(query, [apiKey, projectName, maxStorage, maxFiles]);
     return result.rows[0];
   }
 
@@ -90,6 +93,85 @@ class ApiKey {
       GROUP BY ak.id
     `;
     const result = await db.query(query, [apiKey]);
+    return result.rows[0];
+  }
+
+  /**
+   * Check if API key has exceeded quotas
+   */
+  static async checkQuota(apiKeyId, additionalSize = 0, additionalFiles = 1) {
+    const query = `
+      SELECT
+        current_storage + $2 as new_storage,
+        max_storage,
+        current_files + $3 as new_files,
+        max_files
+      FROM api_keys
+      WHERE id = $1
+    `;
+    const result = await db.query(query, [apiKeyId, additionalSize, additionalFiles]);
+
+    if (!result.rows[0]) {
+      return { allowed: false, reason: 'API key not found' };
+    }
+
+    const { new_storage, max_storage, new_files, max_files } = result.rows[0];
+
+    if (new_storage > max_storage) {
+      return {
+        allowed: false,
+        reason: `Storage quota exceeded. Limit: ${max_storage} bytes, Current: ${new_storage} bytes`
+      };
+    }
+
+    if (new_files > max_files) {
+      return {
+        allowed: false,
+        reason: `File count quota exceeded. Limit: ${max_files} files, Current: ${new_files} files`
+      };
+    }
+
+    return { allowed: true };
+  }
+
+  /**
+   * Increment usage after file upload
+   */
+  static async incrementUsage(apiKeyId, fileSize) {
+    const query = `
+      UPDATE api_keys
+      SET current_storage = current_storage + $2,
+          current_files = current_files + 1
+      WHERE id = $1
+    `;
+    await db.query(query, [apiKeyId, fileSize]);
+  }
+
+  /**
+   * Decrement usage after file deletion
+   */
+  static async decrementUsage(apiKeyId, fileSize) {
+    const query = `
+      UPDATE api_keys
+      SET current_storage = GREATEST(0, current_storage - $2),
+          current_files = GREATEST(0, current_files - 1)
+      WHERE id = $1
+    `;
+    await db.query(query, [apiKeyId, fileSize]);
+  }
+
+  /**
+   * Update quotas for an API key
+   */
+  static async updateQuotas(apiKey, quotas) {
+    const query = `
+      UPDATE api_keys
+      SET max_storage = COALESCE($2, max_storage),
+          max_files = COALESCE($3, max_files)
+      WHERE api_key = $1
+      RETURNING *
+    `;
+    const result = await db.query(query, [apiKey, quotas.maxStorage, quotas.maxFiles]);
     return result.rows[0];
   }
 }

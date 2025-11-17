@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Claudinary Admin Dashboard</title>
+    <link rel="stylesheet" href="/admin/css/dashboard.css">
+</head>
+<body>
+    <div class="container">
+        <!-- Login Section -->
+        <div id="loginSection" class="section">
+            <div class="login-box">
+                <h1>Claudinary Admin</h1>
+                <p class="subtitle">Local Cloud Storage Administration</p>
+                <form id="loginForm">
+                    <div class="form-group">
+                        <label for="username">Username</label>
+                        <input type="text" id="username" name="username" required autocomplete="username">
+                    </div>
+                    <div class="form-group">
+                        <label for="password">Password</label>
+                        <input type="password" id="password" name="password" required autocomplete="current-password">
+                    </div>
+                    <div id="loginError" class="error-message" style="display: none;"></div>
+                    <button type="submit" class="btn btn-primary">Login</button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Dashboard Section -->
+        <div id="dashboardSection" class="section" style="display: none;">
+            <header class="dashboard-header">
+                <h1>Claudinary Dashboard</h1>
+                <button id="logoutBtn" class="btn btn-secondary">Logout</button>
+            </header>
+
+            <!-- Statistics Cards -->
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="stat-icon">🔑</div>
+                    <div class="stat-content">
+                        <h3 id="totalApiKeys">0</h3>
+                        <p>API Keys</p>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon">📁</div>
+                    <div class="stat-content">
+                        <h3 id="totalFiles">0</h3>
+                        <p>Total Files</p>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon">💾</div>
+                    <div class="stat-content">
+                        <h3 id="totalStorage">0 MB</h3>
+                        <p>Total Storage</p>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon">✅</div>
+                    <div class="stat-content">
+                        <h3 id="activeKeys">0</h3>
+                        <p>Active Keys</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- API Keys Section -->
+            <div class="content-section">
+                <div class="section-header">
+                    <h2>API Keys</h2>
+                    <button id="createKeyBtn" class="btn btn-primary">Create New API Key</button>
+                </div>
+
+                <div id="apiKeysTable" class="table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Project Name</th>
+                                <th>API Key</th>
+                                <th>Files</th>
+                                <th>Storage Used</th>
+                                <th>Quota</th>
+                                <th>Status</th>
+                                <th>Created</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="apiKeysBody">
+                            <tr>
+                                <td colspan="8" class="loading">Loading...</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Recent Files Section -->
+            <div class="content-section">
+                <div class="section-header">
+                    <h2>Recent Files</h2>
+                    <button id="refreshFilesBtn" class="btn btn-secondary">Refresh</button>
+                </div>
+
+                <div id="recentFilesTable" class="table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>File Name</th>
+                                <th>Project</th>
+                                <th>Type</th>
+                                <th>Size</th>
+                                <th>Uploaded</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="recentFilesBody">
+                            <tr>
+                                <td colspan="6" class="loading">Loading...</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- Create API Key Modal -->
+        <div id="createKeyModal" class="modal" style="display: none;">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2>Create New API Key</h2>
+                    <span class="close">&times;</span>
+                </div>
+                <form id="createKeyForm">
+                    <div class="form-group">
+                        <label for="projectName">Project Name *</label>
+                        <input type="text" id="projectName" name="projectName" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="maxStorage">Max Storage (MB)</label>
+                        <input type="number" id="maxStorage" name="maxStorage" placeholder="1024" value="1024">
+                    </div>
+                    <div class="form-group">
+                        <label for="maxFiles">Max Files</label>
+                        <input type="number" id="maxFiles" name="maxFiles" placeholder="1000" value="1000">
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" id="cancelCreateBtn">Cancel</button>
+                        <button type="submit" class="btn btn-primary">Create API Key</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Show API Key Modal -->
+        <div id="showKeyModal" class="modal" style="display: none;">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2>API Key Created Successfully</h2>
+                    <span class="close">&times;</span>
+                </div>
+                <div class="modal-body">
+                    <p class="warning">⚠️ Store this API key securely. You won't be able to see it again!</p>
+                    <div class="api-key-display">
+                        <code id="newApiKey"></code>
+                    </div>
+                    <button class="btn btn-primary" id="copyKeyBtn">Copy to Clipboard</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/admin/js/dashboard.js"></script>
+</body>
+</html>

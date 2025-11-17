@@ -6,7 +6,7 @@ const createTables = async () => {
   try {
     console.log('Creating database tables...');
 
-    // Create API Keys table
+    // Create API Keys table with quotas
     await client.query(`
       CREATE TABLE IF NOT EXISTS api_keys (
         id SERIAL PRIMARY KEY,
@@ -15,7 +15,11 @@ const createTables = async () => {
         is_active BOOLEAN DEFAULT true,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         last_used_at TIMESTAMP,
-        usage_count INTEGER DEFAULT 0
+        usage_count INTEGER DEFAULT 0,
+        max_storage BIGINT DEFAULT 1073741824,
+        max_files INTEGER DEFAULT 1000,
+        current_storage BIGINT DEFAULT 0,
+        current_files INTEGER DEFAULT 0
       )
     `);
     console.log('✓ API Keys table created');
@@ -37,6 +41,31 @@ const createTables = async () => {
     `);
     console.log('✓ Files table created');
 
+    // Create Admin Users table
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS admin_users (
+        id SERIAL PRIMARY KEY,
+        username VARCHAR(255) UNIQUE NOT NULL,
+        password_hash VARCHAR(255) NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        last_login_at TIMESTAMP
+      )
+    `);
+    console.log('✓ Admin Users table created');
+
+    // Create Image Transformations table
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS image_transformations (
+        id SERIAL PRIMARY KEY,
+        file_id VARCHAR(255) REFERENCES files(file_id) ON DELETE CASCADE,
+        transformation_params JSONB NOT NULL,
+        transformed_path TEXT NOT NULL,
+        file_size BIGINT NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+    console.log('✓ Image Transformations table created');
+
     // Create indexes for better performance
     await client.query(`
       CREATE INDEX IF NOT EXISTS idx_api_keys_key ON api_keys(api_key);
@@ -46,6 +75,9 @@ const createTables = async () => {
     `);
     await client.query(`
       CREATE INDEX IF NOT EXISTS idx_files_api_key_id ON files(api_key_id);
+    `);
+    await client.query(`
+      CREATE INDEX IF NOT EXISTS idx_transformations_file_id ON image_transformations(file_id);
     `);
     console.log('✓ Indexes created');
 

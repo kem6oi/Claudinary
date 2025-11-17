@@ -4,13 +4,13 @@ const ApiKey = require('../models/ApiKey');
 const { authenticate } = require('../middleware/auth');
 
 /**
- * Create a new API key
+ * Create a new API key with optional quotas
  * POST /api/keys/create
- * Body: { projectName: string }
+ * Body: { projectName: string, maxStorage?: number, maxFiles?: number }
  */
 router.post('/create', async (req, res, next) => {
   try {
-    const { projectName } = req.body;
+    const { projectName, maxStorage, maxFiles } = req.body;
 
     if (!projectName) {
       return res.status(400).json({
@@ -19,13 +19,19 @@ router.post('/create', async (req, res, next) => {
       });
     }
 
-    const apiKey = await ApiKey.create(projectName);
+    const quotas = {};
+    if (maxStorage) quotas.maxStorage = parseInt(maxStorage);
+    if (maxFiles) quotas.maxFiles = parseInt(maxFiles);
+
+    const apiKey = await ApiKey.create(projectName, quotas);
 
     res.status(201).json({
       success: true,
       data: {
         apiKey: apiKey.api_key,
         projectName: apiKey.project_name,
+        maxStorage: apiKey.max_storage,
+        maxFiles: apiKey.max_files,
         createdAt: apiKey.created_at,
         message: 'API key created successfully. Store it securely, it cannot be retrieved again.'
       }
@@ -36,13 +42,15 @@ router.post('/create', async (req, res, next) => {
 });
 
 /**
- * Get API key stats
+ * Get API key stats with quota information
  * GET /api/keys/stats
  * Requires authentication
  */
 router.get('/stats', authenticate, async (req, res, next) => {
   try {
     const stats = await ApiKey.getStats(req.apiKey.api_key);
+
+    const StorageManager = require('../utils/storage');
 
     res.json({
       success: true,
@@ -53,7 +61,20 @@ router.get('/stats', authenticate, async (req, res, next) => {
         usageCount: stats.usage_count,
         totalFiles: parseInt(stats.total_files),
         totalStorageUsed: parseInt(stats.total_storage_used),
-        isActive: stats.is_active
+        isActive: stats.is_active,
+        quotas: {
+          maxStorage: parseInt(stats.max_storage),
+          maxFiles: parseInt(stats.max_files),
+          currentStorage: parseInt(stats.current_storage),
+          currentFiles: parseInt(stats.current_files),
+          storageUsagePercent: Math.round((parseInt(stats.current_storage) / parseInt(stats.max_storage)) * 100),
+          filesUsagePercent: Math.round((parseInt(stats.current_files) / parseInt(stats.max_files)) * 100),
+          storageRemaining: parseInt(stats.max_storage) - parseInt(stats.current_storage),
+          filesRemaining: parseInt(stats.max_files) - parseInt(stats.current_files),
+          maxStorageFormatted: StorageManager.formatFileSize(parseInt(stats.max_storage)),
+          currentStorageFormatted: StorageManager.formatFileSize(parseInt(stats.current_storage)),
+          storageRemainingFormatted: StorageManager.formatFileSize(parseInt(stats.max_storage) - parseInt(stats.current_storage))
+        }
       }
     });
   } catch (error) {
@@ -134,6 +155,50 @@ router.get('/validate', authenticate, async (req, res) => {
       createdAt: req.apiKey.created_at
     }
   });
+});
+
+/**
+ * Update quotas for an API key
+ * PATCH /api/keys/quotas
+ * Body: { apiKey: string, maxStorage?: number, maxFiles?: number }
+ */
+router.patch('/quotas', async (req, res, next) => {
+  try {
+    const { apiKey, maxStorage, maxFiles } = req.body;
+
+    if (!apiKey) {
+      return res.status(400).json({
+        success: false,
+        error: 'API key is required'
+      });
+    }
+
+    const quotas = {};
+    if (maxStorage) quotas.maxStorage = parseInt(maxStorage);
+    if (maxFiles) quotas.maxFiles = parseInt(maxFiles);
+
+    const updated = await ApiKey.updateQuotas(apiKey, quotas);
+
+    if (!updated) {
+      return res.status(404).json({
+        success: false,
+        error: 'API key not found'
+      });
+    }
+
+    res.json({
+      success: true,
+      data: {
+        apiKey: updated.api_key,
+        projectName: updated.project_name,
+        maxStorage: updated.max_storage,
+        maxFiles: updated.max_files
+      },
+      message: 'Quotas updated successfully'
+    });
+  } catch (error) {
+    next(error);
+  }
 });
 
 module.exports = router;
